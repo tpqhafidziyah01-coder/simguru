@@ -498,7 +498,7 @@
         <span class="text-muted small">Belum terdaftar? </span>
         <a href="javascript:void(0);" onclick="switchAuthView('register')" class="text-decoration-none fw-bold text-primary">Registrasi Guru Baru</a>
       </div>
-      <div class="text-center mt-3 text-muted" style="font-size:.7rem">Versi 30-11-2026 (a)</div>
+      <div class="text-center mt-3 text-muted" style="font-size:.7rem">Versi 30-11-2026 (b)</div>
     </div>
 
     <!-- Register Card -->
@@ -4283,6 +4283,15 @@
     btn.disabled = true;
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i>Menyiapkan...';
 
+    // Hari libur dan logo diambil BERSAMAAN dengan data rekap (bukan berurutan) supaya unduhan lebih cepat.
+    var pLibur = new Promise(function (ok) {
+      google.script.run
+        .withSuccessHandler(function (l) { ok(l && l.status === 'success' ? l.map : {}); })
+        .withFailureHandler(function () { ok({}); })
+        .getLiburBulanIni(bulan, tahun);
+    });
+    siapkanLogoData().catch(function () { return ''; });
+
     google.script.run
       .withSuccessHandler(function (res) {
         if (!res || res.status !== 'success') {
@@ -4311,10 +4320,7 @@
             Swal.fire({ title: 'Gagal membuat Excel', text: (e && e.message) || String(e), icon: 'error' });
           });
         }
-        google.script.run
-          .withSuccessHandler(function (l) { lanjutBuat(l && l.status === 'success' ? l.map : {}); })
-          .withFailureHandler(function () { lanjutBuat({}); })
-          .getLiburBulanIni(bulan, tahun);
+        pLibur.then(lanjutBuat);
       })
       .withFailureHandler(function (err) {
         btn.disabled = false; btn.innerHTML = htmlAsli;

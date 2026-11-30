@@ -363,6 +363,13 @@
         word-break: break-word;
       }
       .d-print-none { display: none !important; }
+      /* Latar aplikasi (gambar/gradasi/transparansi) tidak boleh ikut tercetak. */
+      html, body { background: #fff !important; background-image: none !important; }
+      body::before, body::after { display: none !important; content: none !important; background: none !important; }
+      .modal-content, .modal-dialog, .modal-body, .modal-header, .modal-footer { background: #fff !important; }
+      .modal-header.bg-navy { background: #fff !important; color: #000 !important; }
+      * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; text-shadow: none !important; }
+      .modal-backdrop { display: none !important; }
     }
 
     /* ===== Pengaturan & Manajemen Akun ===== */
@@ -491,6 +498,7 @@
         <span class="text-muted small">Belum terdaftar? </span>
         <a href="javascript:void(0);" onclick="switchAuthView('register')" class="text-decoration-none fw-bold text-primary">Registrasi Guru Baru</a>
       </div>
+      <div class="text-center mt-3 text-muted" style="font-size:.7rem">Versi 30-11-2026 (a)</div>
     </div>
 
     <!-- Register Card -->
@@ -4241,6 +4249,29 @@
     } catch (e) { console.error('Gagal memasang tombol Excel:', e); }
   }
 
+  // Logo kini berupa tautan (Supabase Storage). Excel membutuhkan data base64, jadi diambil dulu lalu diubah.
+  // Jika gagal diambil, Excel tetap dibuat tanpa logo.
+  // Memastikan data logo benar-benar PNG/JPEG yang berisi data (ExcelJS menolak data kosong dengan pesan "Unsupported media").
+  function rapikanLogoData(d) {
+    var i = String(d || '').indexOf(',');
+    if (i < 0) return '';
+    var p = d.slice(i + 1);
+    if (p.length < 100) return '';
+    var mime = p.indexOf('iVBOR') === 0 ? 'image/png' : (p.indexOf('/9j/') === 0 ? 'image/jpeg' : '');
+    return mime ? 'data:' + mime + ';base64,' + p : '';
+  }
+
+  function siapkanLogoData() {
+    var u = window.SIMLOGO || '';
+    if (!u) { window.SIMLOGO_DATA = ''; return Promise.resolve(''); }
+    if (/^data:/.test(u)) { window.SIMLOGO_DATA = rapikanLogoData(u); return Promise.resolve(window.SIMLOGO_DATA); }
+    if (window.SIMLOGO_DATA_SRC === u && window.SIMLOGO_DATA) return Promise.resolve(window.SIMLOGO_DATA);
+    return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) throw new Error('logo'); return r.blob(); })
+      .then(function (b) { return new Promise(function (ok, no) { var fr = new FileReader(); fr.onload = function () { ok(String(fr.result)); }; fr.onerror = no; fr.readAsDataURL(b); }); })
+      .then(function (d) { d = rapikanLogoData(d); window.SIMLOGO_DATA = d; window.SIMLOGO_DATA_SRC = u; return d; })
+      .catch(function () { window.SIMLOGO_DATA = ''; return ''; });
+  }
+
   function downloadRekapExcel(btn) {
     if (typeof ExcelJS === 'undefined') {
       Swal.fire({ title: 'Library Excel belum termuat', text: 'Periksa koneksi internet lalu muat ulang halaman.', icon: 'error' });
@@ -4266,11 +4297,18 @@
         }
         function lanjutBuat(peta) {
           res.libur = peta || {};
-          buatExcel(res, bulan, tahun).then(function () {
+          siapkanLogoData().then(function () { return buatExcel(res, bulan, tahun); }).catch(function (e) {
+            // Bila gagal karena logo, coba sekali lagi tanpa logo agar file Excel tetap bisa diunduh.
+            if (!window.SIMLOGO_DATA) throw e;
+            window.SIMLOGO_DATA = ''; window.SIMLOGO_DATA_SRC = '';
+            return buatExcel(res, bulan, tahun).then(function () {
+              Swal.fire({ title: 'Excel dibuat tanpa logo', text: 'Logo tidak dapat dipasang di file Excel, tetapi datanya lengkap.', icon: 'info' });
+            });
+          }).then(function () {
             btn.disabled = false; btn.innerHTML = htmlAsli;
           }).catch(function (e) {
             btn.disabled = false; btn.innerHTML = htmlAsli;
-            Swal.fire({ title: 'Gagal membuat Excel', text: e.message, icon: 'error' });
+            Swal.fire({ title: 'Gagal membuat Excel', text: (e && e.message) || String(e), icon: 'error' });
           });
         }
         google.script.run
@@ -4332,10 +4370,11 @@
     for (var cb = 1; cb <= lastCol; cb++) ws.getCell(6, cb).border = { top: { style: 'medium' } };
 
     // ----- LOGO (opsional, dari Pengaturan) -----
-    if (window.SIMLOGO && K.logoCetak !== false) {
+    var logoData = window.SIMLOGO_DATA || '';
+    if (logoData && logoData.indexOf(',') > 0 && logoData.split(',')[1].length > 100 && K.logoCetak !== false) {
       try {
-        var ext = /^data:image\/jpe?g/.test(window.SIMLOGO) ? 'jpeg' : 'png';
-        var idImg = wb.addImage({ base64: window.SIMLOGO.split(',')[1], extension: ext });
+        var ext = /^data:image\/jpe?g/.test(logoData) ? 'jpeg' : 'png';
+        var idImg = wb.addImage({ base64: logoData.split(',')[1], extension: ext });
         var dim = window.SIMLOGO_DIM || { w: 1, h: 1 };
         var hh = 95, ww = Math.round(hh * dim.w / dim.h);
         if (ww > 200) { ww = 200; hh = Math.round(ww * dim.h / dim.w); }
@@ -5266,6 +5305,8 @@
       css.push('.absen-hero,.kal-head{text-shadow:0 1px 8px rgba(0,0,0,.8),0 0 2px rgba(0,0,0,.6);}');
       css.push('.absen-glass{background:rgba(0,0,0,.32) !important;border-color:rgba(255,255,255,.3) !important;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}');
     }
+    // Saat dicetak (slip gaji, rekap), gambar/warna latar aplikasi tidak boleh ikut tercetak.
+    css.push('@media print{body::before{display:none !important;content:none !important;background:none !important;}html,body{background:#fff !important;background-image:none !important;}}');
     return css.join('\n');
   }
 
@@ -5925,7 +5966,7 @@ body #authWrapper { background: transparent !important; }
   function mulaiGps() {
     if (!guru() || watchId !== null || !navigator.geolocation) return;
     watchId = navigator.geolocation.watchPosition(function (pos) {
-      posisi = { lat: pos.coords.latitude, lng: pos.coords.longitude }; errGps = 0; hitungPosisi();
+      posisi = { lat: pos.coords.latitude, lng: pos.coords.longitude, waktu: Date.now() }; errGps = 0; hitungPosisi();
     }, function (err) {
       errGps = err.code; hitungPosisi();
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
@@ -5941,22 +5982,35 @@ body #authWrapper { background: transparent !important; }
     var jenis = S.sudahMasuk ? 'pulang' : 'masuk';
     var btn = el('btnAbsenUtama'), htmlAwal = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-location-crosshairs fa-fade me-2"></i>Mencari lokasi...';
     function pulih() { btn.disabled = false; btn.innerHTML = htmlAwal; }
 
-    ambilLokasiGps(function (lat, lng) {
+    function kirim(lat, lng) {
       btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i>Menyimpan...';
       var r = google.script.run.withSuccessHandler(function (res) {
-        if (res.status === 'success') Swal.fire({ title: 'Berhasil!', text: res.message, icon: 'success', timer: 2000, showConfirmButton: false });
-        else Swal.fire({ title: 'Perhatian', text: res.message, icon: 'warning' });
-        pulih(); muatBeranda(true);
+        if (res.status === 'success') {
+          Swal.fire({ title: 'Berhasil!', text: res.message, icon: 'success', timer: 2000, showConfirmButton: false });
+          // Layar langsung diperbarui dari jawaban server (tanpa menunggu muat ulang beranda).
+          if (jenis === 'masuk') { S.sudahMasuk = true; S.masuk = String(res.jamMasuk || '').slice(0, 5); }
+          else { S.sudahPulang = true; S.pulang = String(res.jamPulang || '').slice(0, 5); }
+          pulih(); renderBeranda();
+        } else {
+          Swal.fire({ title: 'Perhatian', text: res.message, icon: 'warning' });
+          pulih();
+        }
+        muatBeranda(true); // data ringkasan menyusul di latar belakang
       }).withFailureHandler(function (err) {
         pulih();
         Swal.fire({ title: 'Error', text: err.message || 'Gagal menyimpan absensi.', icon: 'error' });
       });
       if (jenis === 'masuk') r.absenMasukJam(currentUser.username, currentUser.nama, lat, lng);
       else r.absenPulangJam(currentUser.username, lat, lng);
-    }, function (pesan) {
+    }
+
+    // Titik GPS dari pemantauan yang sudah berjalan (kurang dari 30 detik) langsung dipakai: tidak perlu menunggu GPS lagi.
+    if (posisi && posisi.waktu && Date.now() - posisi.waktu < 30000) { kirim(posisi.lat, posisi.lng); return; }
+
+    btn.innerHTML = '<i class="fa-solid fa-location-crosshairs fa-fade me-2"></i>Mencari lokasi...';
+    ambilLokasiGps(kirim, function (pesan) {
       Swal.fire({ title: 'GPS Diperlukan', text: pesan, icon: 'warning' });
       pulih();
     }, function () {
@@ -6083,7 +6137,9 @@ body #authWrapper { background: transparent !important; }
     var css = KARTU + '{background:rgba(255,255,255,' + alfa + ') !important;' +
       'background:color-mix(in srgb,var(--card-bg) ' + (100 - n) + '%,transparent) !important;';
     if (blur) css += '-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);';
-    return css + '}';
+    css += '}';
+    css += '@media print{' + KARTU + '{background:#fff !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important;}}';
+    return css;
   }
 
   function terapkan(nilai, blur) {

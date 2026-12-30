@@ -41,6 +41,20 @@
         delete hasil.token; // token tidak ikut ke tampilan (agar tidak tersimpan di sessionStorage)
       }
       return hasil;
+    },
+    // Kalender: hari Ahad tetap LIBUR bagi guru yang tidak absen,
+    // walaupun ada guru lain yang absen di hari itu.
+    getKalenderKehadiran: function (hasil, args) {
+      if (!hasil || hasil.status !== 'success' || !hasil.hari) return hasil;
+      var bulan = parseInt(args[1], 10), tahun = parseInt(args[2], 10);
+      hasil.hari.forEach(function (h) {
+        var ahad = new Date(tahun, bulan - 1, h.d).getDay() === 0;
+        if (!ahad || (h.status !== 'Alpa' && h.status !== '')) return;
+        if (h.status === 'Alpa' && hasil.ringkasan) hasil.ringkasan.alpa--; // kurangi "Tidak Hadir"
+        h.status = 'Libur';
+        h.ket = 'Ahad';
+      });
+      return hasil;
     }
   };
 
@@ -58,7 +72,7 @@
       clearTimeout(timer);
       return r.json();
     }).then(function (j) {
-      if (j && j.ok) return sesudah[nama] ? sesudah[nama](j.data) : j.data;
+      if (j && j.ok) return sesudah[nama] ? sesudah[nama](j.data, args) : j.data;
       throw new Error((j && j.message) || 'Server tidak memberi jawaban.');
     }).catch(function (e) {
       clearTimeout(timer);

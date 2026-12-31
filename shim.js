@@ -55,6 +55,22 @@
         h.ket = 'Ahad';
       });
       return hasil;
+    },
+    // Tabel Rekap Gaji TPQ: ambil rincian tunjangan & potongan tiap guru
+    // dari sumber yang sama dengan Slip Gaji.
+    getRekapGajiPeriode: function (hasil, args) {
+      if (!hasil || hasil.status !== 'success' || !hasil.data) return hasil;
+      var kolom = ['t_operator', 't_tu', 't_koperasi', 't_kepala', 'p_igo', 'p_bpjs'];
+      return Promise.all(hasil.data.map(function (g) {
+        if (g.mengajarTpq !== true) return null;
+        return panggilServer('getSlipGajiPeriode', [g.nik, args[0], args[1]]).then(function (slip) {
+          if (!slip || slip.status !== 'success') {
+            throw new Error((slip && slip.message) || 'Gagal memuat rincian gaji ' + g.nama);
+          }
+          var r = slip.rekap || {};
+          kolom.forEach(function (k) { g[k] = Number(r[k]) || 0; });
+        });
+      })).then(function () { return hasil; });
     }
   };
 
